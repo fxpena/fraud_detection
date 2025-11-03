@@ -1,4 +1,8 @@
 import pandas as pd
+import numpy as np
+
+from imblearn.under_sampling import RandomUnderSampler
+
 import os
 import zipfile
 
@@ -84,3 +88,63 @@ def multiswipe_cutoff(dupe_transactions):
     iqr = dupe_transactions.timedelta.quantile(0.75) - dupe_transactions.timedelta.quantile(0.25)
     cutoff = dupe_transactions.timedelta.quantile(0.75) + 1.5*iqr
     return cutoff
+
+def column_transformations(df, inplace=False):
+    """
+    Apply common transformations to the DataFrame columns.
+
+    Parameters:
+    df (pd.DataFrame): Transaction data to transform.
+
+    Returns:
+    pd.DataFrame: Transformed data.
+    """
+    if not inplace:
+        df = df.copy()
+
+    for col in ('transactionDateTime','accountOpenDate','dateOfLastAddressChange'):
+        if not pd.api.types.is_datetime64_any_dtype(df[col]):
+            df[col] = pd.to_datetime(df[col])
+    
+    # cannot use log transform because of 0s
+    df['log_transactionAmount'] = np.log1p(df['transactionAmount'])
+    df['cbrt_availableMoney'] = np.cbrt(df['availableMoney'])
+
+    df['merchantName_clean'] = (
+        df.merchantName.str.replace('[^a-zA-Z0-9 ]', '', regex=True)
+        .str.lower()
+        .str.strip()
+    )
+    
+    return df
+
+def undersample_the_majority(x, y, p_keep, random_state, majority_label=0, minority_label=1):
+    """
+    Parameters
+    ----------
+    x : array-like
+        Features
+    y : array-like
+        Target labels
+    random_state : int
+        Random seed for reproducibility
+    p_keep : float
+        Proportion of majority samples to keep
+    majority_label : int
+        Label for the majority class
+    minority_label : int
+        Label for the minority class
+
+    Returns
+    -------
+    Resampled versions of x and y
+    """
+    if (p_keep <= 0) or (p_keep > 1):
+        raise ValueError("p_keep must be in the range (0, 1]")
+    
+    n_majority = round(sum(y == majority_label)*p_keep)
+    n_minority = sum(y == minority_label)
+    sampler = RandomUnderSampler(
+        sampling_strategy={majority_label: n_majority, minority_label: n_minority},
+        random_state=random_state)
+    return sampler.fit_resample(x, y)
